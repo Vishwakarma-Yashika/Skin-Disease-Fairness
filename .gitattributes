@@ -1,0 +1,27 @@
+# Normalise line endings so the repository behaves identically on Windows,
+# Linux workstations and Google Colab.
+* text=auto eol=lf
+
+*.py    text eol=lf diff=python
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.cfg   text eol=lf
+*.toml  text eol=lf
+
+*.bat   text eol=crlf
+*.ps1   text eol=crlf
+
+# Notebooks are stored verbatim; do not let Git mangle them.
+*.ipynb text eol=lf
+
+# Binary assets.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.pth   binary
+*.pt    binary
+*.ckpt  binary
+*.npy   binary
+*.npz   binary

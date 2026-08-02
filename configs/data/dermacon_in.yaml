@@ -1,0 +1,77 @@
+﻿# ===========================================================================
+# DermaCon-IN - EXTERNAL EVALUATION ONLY
+#
+# A clinical dermatology image collection from the Indian subcontinent, whose
+# skin-tone distribution is concentrated in Fitzpatrick types III-V. It fills the
+# middle of the tone range that both Fitzpatrick17k (light-skewed) and PASSION
+# (dark-skewed) under-represent, so the three external corpora together span the
+# scale rather than sampling only its ends.
+#
+# Expected layout under paths.data_root:
+#   dermacon_in/
+#     <metadata_file>
+#     images/<image_column><image_extension>
+#
+# ---------------------------------------------------------------------------
+# COLUMN NAMES BELOW ARE PROVISIONAL.
+#
+# Confirm the keys marked (verify) against the downloaded metadata file before
+# running Milestone 2 against this dataset. All of them are plain configuration
+# values; correcting them is a YAML edit and requires no code change. The
+# Milestone 2 loader fails at startup with the list of columns actually present
+# when a configured column is absent.
+#
+# The dataset ships a hierarchical diagnosis taxonomy. `label.label_column`
+# should name the level closest to the neoplastic / non-neoplastic distinction;
+# `dataset.label_mapping` then maps that level's vocabulary onto the three
+# classes used here, and any diagnosis left unmapped is dropped rather than
+# guessed.
+# ---------------------------------------------------------------------------
+# ===========================================================================
+
+defaults:
+  - fitzpatrick17k          # inherit transforms, loader and sensitive attribute
+
+dataset:
+  name: dermacon_in
+  root: dermacon_in
+  metadata_file: metadata.csv       # (verify)
+  image_dir: images
+  image_column: image_id            # (verify)
+  image_extension: ".jpg"           # (verify)
+  url_column: null
+  subject_column: patient_id        # (verify)
+  split_column: null
+  role: external
+  label_mapping: null               # (verify) diagnosis -> class map
+  version: null                     # (verify) release identifier of the archive obtained
+  download_date: null               # (verify) ISO date the corpus was downloaded
+  source_url: null                  # (verify) where it was obtained from
+
+label:
+  scheme: three_class
+  class_names: null
+  label_column: diagnosis           # (verify)
+  drop_unknown: true
+
+sensitive_attribute:
+  name: fitzpatrick_skin_type
+  granularity: binned
+  column: fitzpatrick_scale         # (verify)
+  bins:
+    light: [1, 2]
+    medium: [3, 4]
+    dark: [5, 6]
+  unknown_value: -1
+  drop_unknown: true
+  min_group_size: 20
+
+
+split:
+  # Overridden so this corpus can never overwrite the primary dataset's split
+  # file, which is inherited through `defaults`. External corpora are scored
+  # whole and this file is only written if the corpus is ever prepared as
+  # `role: train`.
+  split_file: splits/dermacon_in_holdout.json
+
+verify_images_exist: true

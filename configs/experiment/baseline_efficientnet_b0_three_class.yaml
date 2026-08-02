@@ -1,0 +1,85 @@
+# ===========================================================================
+# MILESTONE 3 BASELINE
+#
+# EfficientNet-B0 on Fitzpatrick17k, three-class task (benign / malignant /
+# non-neoplastic), trained with AdamW under a cosine schedule with warm-up, in
+# mixed precision, with early stopping and checkpoint selection.
+#
+# No bias mitigation is applied. This run establishes the disparity that
+# standard training produces; the mitigated arms of Milestone 6 are compared
+# against it and must reuse this seed, split and schedule unchanged.
+#
+# Per-skin-tone metrics are NOT computed here - that is Milestone 5. The saved
+# predictions carry the skin-tone group of every sample, so those metrics can be
+# produced from this run's outputs without retraining.
+#
+# Run:
+#   python -m skin_fairness.cli.train \
+#       configs/experiment/baseline_efficientnet_b0_three_class.yaml
+#
+# Resume after a Colab disconnect: the same command. `resume_mode: auto` finds
+# last.ckpt in the previous run directory and continues the same trajectory,
+# including the RNG state.
+# ===========================================================================
+
+defaults:
+  - base
+  - data: fitzpatrick17k
+  - model: efficientnet_b0
+  - fairness: baseline
+  - recipe/colab_t4
+
+name: baseline_efficientnet_b0_three_class
+description: >-
+  EfficientNet-B0 baseline on Fitzpatrick17k, three-class diagnosis, no bias
+  mitigation. Milestone 3 reference run.
+tags: [baseline, efficientnet_b0, three_class, fitzpatrick17k, milestone3]
+
+seed: 42
+deterministic: true
+
+optimizer:
+  name: adamw
+  lr: 3.0e-4                 # head rate; the backbone runs at lr * backbone_lr_mult
+  weight_decay: 1.0e-4
+  backbone_lr_mult: 0.1      # slow backbone, fast head - standard fine-tuning
+  no_weight_decay_on_norm_and_bias: true
+
+scheduler:
+  name: cosine
+  interval: epoch
+  warmup_epochs: 3
+  min_lr: 1.0e-6
+
+loss:
+  name: cross_entropy
+  label_smoothing: 0.05
+  # The three-partition task is imbalanced but not severely; inverse weighting
+  # is left off so the baseline is a plain ERM reference. Milestone 6 varies
+  # this deliberately rather than by accident.
+  class_weighting: none
+
+training:
+  epochs: 30
+  validate_every_n_epochs: 1
+  evaluate_test_at_end: true
+  evaluate_external_at_end: false   # external corpora are scored in Milestone 5
+
+  early_stopping:
+    enabled: true
+    monitor: val/balanced_accuracy
+    mode: max
+    patience: 8
+    min_delta: 1.0e-4
+
+  checkpoint:
+    monitor: val/balanced_accuracy  # macro recall: every class weighted equally
+    mode: max
+    save_top_k: 1
+    save_last: true
+    resume_mode: auto
+
+wandb:
+  group: milestone3_baseline
+  job_type: train
+  tags: [baseline, efficientnet_b0]

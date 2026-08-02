@@ -1,0 +1,26 @@
+# Group Distributionally Robust Optimisation (Sagawa et al., ICLR 2020).
+#
+# Instead of minimising average loss, minimise the loss of the WORST skin-tone
+# group. Group weights are updated by exponentiated gradient ascent, so weight
+# flows towards whichever group is currently doing worst.
+#
+# Two settings matter:
+#
+#   group_dro_step_size - too large and the weights oscillate between groups
+#     from batch to batch; 0.01 is the value the original work found stable and
+#     is a sensible starting point here.
+#   group_dro_normalise_loss - divides each group's loss by its size within the
+#     batch. Without it, the largest group dominates the maximum simply by
+#     contributing more terms, which defeats the objective.
+#
+# Group-DRO is known to need stronger regularisation than ERM to avoid
+# overfitting the worst group. Raise `optimizer.weight_decay` in the experiment
+# file when the worst-group validation curve turns down while its training loss
+# keeps falling.
+mitigation:
+  method: group_dro
+  group_dro_step_size: 0.01
+  group_dro_normalise_loss: true
+
+primary_metric: worst_group_accuracy
+log_group_metrics_during_training: true

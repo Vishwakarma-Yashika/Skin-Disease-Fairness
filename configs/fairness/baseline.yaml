@@ -1,0 +1,16 @@
+# Unmitigated empirical risk minimisation.
+#
+# This is the control arm of the study. Its purpose is to establish the size of
+# the skin-tone disparity that standard training produces, which every mitigated
+# arm is then measured against. It must be run with the same seeds, splits and
+# schedule as the mitigated arms, otherwise the comparison measures the recipe
+# rather than the mitigation.
+mitigation:
+  method: none
+
+primary_metric: worst_group_accuracy
+reference_group: null
+report_per_class: true
+bootstrap_samples: 1000
+bootstrap_confidence: 0.95
+log_group_metrics_during_training: true

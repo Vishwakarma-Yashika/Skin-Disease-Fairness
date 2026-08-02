@@ -1,0 +1,65 @@
+# ===========================================================================
+# Recipe: fast end-to-end smoke test.
+#
+# Exercises every stage of the pipeline - data, model, training, checkpointing,
+# evaluation, fairness metrics - in a couple of minutes on CPU. Its purpose is
+# to catch a broken code path before a real run, so it is deliberately useless
+# as a result: two epochs of twenty steps cannot train anything.
+#
+# Use it by listing `recipe/quick_debug` LAST in an experiment's `defaults:`;
+# configs/experiment/smoke_test.yaml does exactly that and is ready to run.
+# ===========================================================================
+
+seed: 0
+deterministic: true
+device: auto
+
+data:
+  loader:
+    batch_size: 4
+    eval_batch_size: 8
+    num_workers: 0
+    pin_memory: false
+    persistent_workers: false
+  transforms:
+    image_size: 64           # far below any sensible resolution; speed only
+  verify_images_exist: false # skip the per-row stat pass
+
+model:
+  pretrained: false          # no weight download, so this runs without network
+
+training:
+  epochs: 2
+  max_steps: 20
+  grad_accum_steps: 1
+  validate_every_n_epochs: 1
+  log_every_n_steps: 1
+  sanity_check_steps: 1
+  evaluate_test_at_end: true
+  evaluate_external_at_end: false
+  progress_bar: false
+  amp:
+    enabled: false           # keeps the smoke test identical on CPU and GPU
+  early_stopping:
+    enabled: false
+  checkpoint:
+    save_top_k: 1
+    save_last: true
+
+scheduler:
+  name: constant
+  warmup_epochs: 0
+
+fairness:
+  bootstrap_samples: 0       # confidence intervals are meaningless at this scale
+
+evaluation:
+  save_predictions: true
+  save_confusion_matrices: false
+  save_reliability_diagrams: false
+
+wandb:
+  enabled: false
+
+logging:
+  level: DEBUG

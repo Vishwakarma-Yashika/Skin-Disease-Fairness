@@ -1,0 +1,24 @@
+# Swin-Tiny at 224px - hierarchical transformer backbone.
+#
+# The window size ties this checkpoint to 224px input, so
+# `data.transforms.image_size` must remain 224. Like ViT, it expects the
+# `recipe/transformer_finetune` recipe rather than the convolutional default.
+backbone: swin_tiny_patch4_window7_224
+pretrained: true
+num_classes: null
+in_channels: 3
+drop_rate: 0.1
+drop_path_rate: 0.2
+global_pool: avg
+head_hidden_dim: null
+head_dropout: 0.0
+freeze_backbone: false
+freeze_until: null
+freeze_batchnorm: false
+channels_last: false
+torch_compile: false
+ema:
+  enabled: false
+  decay: 0.9999
+  warmup_steps: 2000
+  evaluate_ema: true

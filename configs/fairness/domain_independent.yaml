@@ -1,0 +1,24 @@
+# Domain-independent training (Wang et al., CVPR 2020).
+#
+# One classification head per skin-tone group sits on a shared backbone. Each
+# head is trained only on its own group's samples, so no group's decision
+# boundary is pulled towards the majority - while the shared backbone still
+# learns from every image.
+#
+# `domain_independent_inference` controls how the heads are combined at test
+# time, and the choice has a deployment consequence:
+#
+#   sum   - average the logits of all heads. Requires NO skin-tone label at
+#           inference, so it is deployable. This is the default.
+#   max   - take the most confident head. Also label-free.
+#   group - route to the observed group's head. Usually the strongest result,
+#           but it requires an annotated Fitzpatrick type at prediction time,
+#           which real deployments rarely have. The schema flags this through
+#           `requires_group_labels_at_inference`, and any result obtained this
+#           way must be reported with that caveat attached.
+mitigation:
+  method: domain_independent
+  domain_independent_inference: sum
+
+primary_metric: worst_group_accuracy
+log_group_metrics_during_training: true

@@ -1,0 +1,23 @@
+# Group-balanced resampling.
+#
+# The sampling counterpart of `reweight`: instead of scaling the loss, draw each
+# (class, skin-tone group) cell with equal probability. Every optimiser step
+# then sees a balanced batch, which keeps batch-normalisation statistics
+# balanced too - something loss re-weighting cannot achieve, and a real
+# advantage for the convolutional backbones used here.
+#
+# The cost is that samples from small cells are repeated many times per epoch,
+# so overfitting to the few dark-skin malignant cases is the failure mode to
+# watch for. `sampler.alpha` tempers the balancing: 1.0 is full balance, 0.0 is
+# uniform, and values in between usually generalise better.
+#
+# This preset must be paired with the matching sampler, which the experiment
+# file sets:
+#     data.sampler.name: class_group_balanced
+# The schema rejects combining a balanced sampler with `method: reweight`, since
+# that would correct the same imbalance twice.
+mitigation:
+  method: resample
+
+primary_metric: worst_group_accuracy
+log_group_metrics_during_training: true

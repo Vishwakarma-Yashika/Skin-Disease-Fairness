@@ -1,0 +1,70 @@
+# ===========================================================================
+# SECONDARY BASELINE
+#
+# Identical to the primary baseline except for the label granularity: nine
+# diagnostic partitions instead of three.
+#
+# The nine-class task is the more informative fairness test. Its classes are far
+# more skewed, and the rare ones (malignant cutaneous lymphoma, genodermatoses)
+# are exactly where per-group sample counts on dark skin fall to double digits -
+# so the disparity appears here at a magnitude the three-class task averages
+# away. Expect several (class, skin-tone) cells to fall below
+# `sensitive_attribute.min_group_size`; those are reported with the
+# low-support flag rather than silently included.
+#
+# Only `data.label.scheme` changes. Nothing in the model configuration is
+# touched: the head width is derived from the scheme, which is why switching
+# tasks is a one-line change.
+# ===========================================================================
+
+defaults:
+  - base
+  - data: fitzpatrick17k
+  - model: resnet50
+  - fairness: baseline
+  - recipe/colab_t4
+
+name: baseline_resnet50_nine_class
+description: >-
+  ResNet-50 baseline on Fitzpatrick17k, nine-partition diagnosis, no bias
+  mitigation. Secondary task for the skin-tone fairness study.
+tags: [baseline, resnet50, nine_class, fitzpatrick17k]
+
+seed: 42
+
+data:
+  label:
+    scheme: nine_class       # head width follows automatically
+  split:
+    split_file: splits/fitzpatrick17k_nine_class_binned.json
+
+# The nine-partition taxonomy has no single "malignant" class, so the positive
+# set that equal opportunity and equalised odds are defined over is the union of
+# the four malignant partitions.
+fairness:
+  positive_classes:
+    - malignant melanoma
+    - malignant epidermal
+    - malignant dermal
+    - malignant cutaneous lymphoma
+
+# The nine-class distribution is long-tailed, so the rare classes need explicit
+# help before any *fairness* conclusion can be drawn from them.
+loss:
+  class_weighting: effective_number
+  effective_number_beta: 0.9999
+
+# Macro-averaged recall weights every class equally, which is the right
+# selection criterion when the tail classes are the ones under study.
+training:
+  checkpoint:
+    monitor: val/macro_recall
+  early_stopping:
+    monitor: val/macro_recall
+scheduler:
+  monitor: val/macro_recall
+
+wandb:
+  group: baseline
+  job_type: train
+  tags: [secondary_task]

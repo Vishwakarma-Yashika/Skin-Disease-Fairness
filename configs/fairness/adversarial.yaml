@@ -1,0 +1,28 @@
+# Adversarial debiasing via gradient reversal (Ganin & Lempitsky; Zhang et al.).
+#
+# An auxiliary head predicts the skin-tone group from the shared representation,
+# and a gradient reversal layer pushes the backbone to make that prediction
+# impossible. The intent is a representation that carries diagnosis but not
+# pigmentation.
+#
+# Three practical points:
+#
+#   adversary_warmup_epochs - the adversary is inert for the first epochs. Left
+#     active from step zero it destroys the representation before the classifier
+#     has learned anything from it.
+#   adversary_lambda - the reversal strength. This is the sensitive knob: too
+#     high and diagnostic accuracy collapses for every group, which is "fair"
+#     only in the useless sense. Sweep it and report the accuracy/disparity
+#     trade-off curve rather than a single point.
+#   Pigmentation is genuinely diagnostic for some conditions, so perfect group
+#     invariance is not the goal and a residual adversary loss is expected.
+mitigation:
+  method: adversarial
+  adversary_lambda: 1.0
+  adversary_warmup_epochs: 5
+  adversary_hidden_dims: [256, 128]
+  adversary_dropout: 0.2
+  adversary_steps_per_batch: 1
+
+primary_metric: equalized_odds_difference
+log_group_metrics_during_training: true

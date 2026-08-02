@@ -1,0 +1,241 @@
+# ===========================================================================
+# Base configuration.
+#
+# Every experiment inherits this file through its `defaults:` list and then
+# overrides only what differs. It deliberately does NOT define `name` or `data`:
+# those are supplied by the experiment file and the `data` group respectively,
+# so that no experiment can accidentally run against an unintended dataset.
+#
+# Key reference: docs are the dataclass docstrings in
+# src/skin_fairness/config/schema.py - every key below maps to a documented,
+# validated field there.
+# ===========================================================================
+
+project: skin-disease-fairness
+description: ""
+tags: []
+
+# --- Reproducibility -------------------------------------------------------
+# `deterministic: true` costs roughly 5-15% throughput. It is the default
+# because per-group metrics on the smallest skin-tone bin are computed from a
+# few hundred samples, where run-to-run kernel variance is large enough to
+# change a conclusion.
+seed: 42
+deterministic: true
+cudnn_benchmark: false
+device: auto
+
+# --- Filesystem ------------------------------------------------------------
+paths:
+  project_root: "."
+  data_root: data
+  output_root: outputs
+  cache_root: .cache
+  drive_root: /content/drive/MyDrive
+  drive_subdir: Skin_Disease_Fairness
+  mount_drive: true
+  use_drive_for_data: true
+  use_drive_for_outputs: true
+  run_name_template: "{experiment}__{mitigation}__seed{seed}__{timestamp}"
+
+# --- Model -----------------------------------------------------------------
+# Overridden wholesale by the `model` group; the values here are the fallback
+# for an experiment that names no backbone preset.
+model:
+  backbone: resnet50
+  pretrained: true
+  pretrained_path: null
+  num_classes: null          # derived from data.label.scheme - do not set
+  in_channels: 3
+  drop_rate: 0.0
+  drop_path_rate: 0.0
+  global_pool: avg
+  head_hidden_dim: null
+  head_dropout: 0.0
+  freeze_backbone: false
+  freeze_until: null
+  freeze_batchnorm: false
+  channels_last: false
+  torch_compile: false
+  ema:
+    enabled: false
+    decay: 0.9998
+    warmup_steps: 1000
+    evaluate_ema: true
+
+# --- Optimisation ----------------------------------------------------------
+optimizer:
+  name: adamw
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  momentum: 0.9
+  nesterov: true
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  backbone_lr_mult: 0.1      # slow backbone, fast head - standard fine-tuning
+  layer_decay: null
+  no_weight_decay_on_norm_and_bias: true
+
+scheduler:
+  name: cosine
+  interval: epoch
+  warmup_epochs: 3
+  warmup_start_factor: 0.01
+  min_lr: 1.0e-6
+  step_size: 10
+  milestones: [30, 60, 80]
+  gamma: 0.1
+  patience: 5
+  factor: 0.1
+  monitor: val/balanced_accuracy
+  max_lr: null
+  pct_start: 0.3
+
+loss:
+  name: cross_entropy
+  label_smoothing: 0.05
+  class_weighting: none
+  manual_class_weights: null
+  weight_normalisation: true
+  focal_gamma: 2.0
+  focal_alpha: null
+  effective_number_beta: 0.9999
+  ldam_max_margin: 0.5
+  ldam_scale: 30.0
+
+# --- Training loop ---------------------------------------------------------
+training:
+  epochs: 50
+  max_steps: null
+  grad_accum_steps: 1
+  grad_clip_norm: 1.0
+  validate_every_n_epochs: 1
+  log_every_n_steps: 50
+  sanity_check_steps: 2
+  evaluate_test_at_end: true
+  evaluate_external_at_end: true
+  progress_bar: true
+  empty_cache_every_n_epochs: 0
+
+  amp:
+    enabled: true
+    dtype: float16           # bfloat16 is auto-selected on Ampere and newer
+    init_scale: 65536.0
+    growth_interval: 2000
+    allow_tf32: false        # ignored while deterministic: true
+
+  early_stopping:
+    enabled: true
+    monitor: val/balanced_accuracy
+    mode: max
+    patience: 10
+    min_delta: 1.0e-4
+    baseline: null
+
+  checkpoint:
+    enabled: true
+    dirname: checkpoints
+    monitor: val/balanced_accuracy
+    mode: max
+    save_top_k: 1
+    save_last: true          # required by resume_mode: auto
+    save_every_n_epochs: 0
+    filename_template: "epoch{epoch:03d}-{monitor}{value:.4f}.ckpt"
+    resume_mode: auto        # survives a Colab runtime disconnect unattended
+    resume_path: null
+    strict_load: true
+    save_optimizer_state: true
+    save_rng_state: true
+
+# --- Fairness --------------------------------------------------------------
+# Overridden by the `fairness` group. Note that the checkpoint is selected on a
+# *performance* metric (val/balanced_accuracy) while experiments are compared on
+# a *fairness* metric; keeping them separate prevents model selection from
+# quietly optimising the number being reported.
+fairness:
+  metrics:
+    - accuracy_gap
+    - worst_group_accuracy
+    - equalized_odds_difference
+    - equal_opportunity_difference
+    - demographic_parity_difference
+    - tpr_gap
+    - fpr_gap
+    - auc_gap
+    - f1_gap
+    - calibration_gap
+  primary_metric: worst_group_accuracy
+  reference_group: null      # null reports max-min gaps, choosing no privileged group
+  # Multi-class tasks have no intrinsic positive class, so the set that equal
+  # opportunity and equalised odds are defined over is named explicitly. Under
+  # the nine-class scheme this must be replaced with the malignant partitions -
+  # see configs/experiment/baseline_resnet50_nine_class.yaml.
+  positive_classes: [malignant]
+  report_per_class: true
+  bootstrap_samples: 1000
+  bootstrap_confidence: 0.95
+  log_group_metrics_during_training: true
+
+  mitigation:
+    method: none
+    reweight_temperature: 1.0
+    reweight_by_class_and_group: true
+    group_dro_step_size: 0.01
+    group_dro_normalise_loss: true
+    adversary_lambda: 1.0
+    adversary_warmup_epochs: 5
+    adversary_hidden_dims: [256, 128]
+    adversary_dropout: 0.2
+    adversary_steps_per_batch: 1
+    domain_independent_inference: sum
+    fair_mixup_alpha: 1.0
+    fair_mixup_lambda: 1.0
+
+# --- Evaluation ------------------------------------------------------------
+evaluation:
+  external_datasets: [ddi, passion, dermacon_in]
+  batch_size: null
+  tta_enabled: false
+  tta_transforms: 4
+  threshold_strategy: argmax
+  threshold_objective: balanced_accuracy
+  save_predictions: true
+  save_confusion_matrices: true
+  save_reliability_diagrams: true
+  calibration:
+    method: none
+    fit_split: val
+    max_iterations: 200
+    learning_rate: 0.01
+    num_ece_bins: 15
+
+# --- Experiment tracking ---------------------------------------------------
+wandb:
+  enabled: true
+  project: ${project}        # interpolated from the root `project` key
+  entity: null
+  mode: online               # switch to `offline` on an unstable connection
+  run_name: null
+  group: null
+  job_type: train
+  tags: []
+  notes: null
+  dir: null
+  log_frequency: 50
+  watch_model: false
+  watch_log_frequency: 500
+  log_code: true
+  log_checkpoints: false
+  log_predictions: true
+  resume_id: null
+
+# --- Logging ---------------------------------------------------------------
+logging:
+  level: INFO
+  file_level: DEBUG
+  log_to_file: true
+  filename: run.log
+  rotate_max_bytes: 10485760
+  rotate_backup_count: 3
+  capture_warnings: true
+  propagate: false

@@ -1,0 +1,82 @@
+﻿# ===========================================================================
+# PASSION - EXTERNAL EVALUATION ONLY
+#
+# A dermatological image collection from Sub-Saharan Africa, dominated by
+# Fitzpatrick types IV-VI. Its value to this project is precisely that it
+# inverts the skin-tone distribution of Fitzpatrick17k: a model whose apparent
+# fairness comes from a light-skinned majority prior will show it here.
+#
+# Expected layout under paths.data_root:
+#   passion/
+#     <metadata_file>
+#     images/<image_column><image_extension>
+#
+# ---------------------------------------------------------------------------
+# COLUMN NAMES BELOW ARE PROVISIONAL.
+#
+# The exact metadata schema depends on the release archive obtained. Confirm the
+# five keys marked (verify) against the downloaded CSV before running Milestone 2
+# against this dataset. Every one of them is a plain configuration value, so
+# correcting them is a YAML edit and requires no code change:
+#
+#   dataset.metadata_file, dataset.image_column, dataset.image_extension,
+#   dataset.subject_column, label.label_column, sensitive_attribute.column
+#
+# The Milestone 2 loader validates that each configured column exists and fails
+# at startup with the list of columns actually present, so a mismatch is caught
+# immediately rather than mid-epoch.
+# ---------------------------------------------------------------------------
+#
+# Note: PASSION is a predominantly inflammatory-condition corpus (eczema, fungal
+# infections, scabies), so under the three-class task it populates
+# `non-neoplastic` almost exclusively. That makes it a targeted test of one
+# class across dark skin tones rather than a balanced three-class benchmark, and
+# the evaluation report labels it as such.
+# ===========================================================================
+
+defaults:
+  - fitzpatrick17k          # inherit transforms, loader and sensitive attribute
+
+dataset:
+  name: passion
+  root: passion
+  metadata_file: label.csv          # (verify)
+  image_dir: images
+  image_column: subject_id          # (verify)
+  image_extension: ".jpg"           # (verify)
+  url_column: null
+  subject_column: subject_id        # (verify) multiple images per subject exist
+  split_column: null
+  role: external
+  label_mapping: null               # condition -> class map applied by the loader
+  version: null                     # (verify) release identifier of the archive obtained
+  download_date: null               # (verify) ISO date the corpus was downloaded
+  source_url: null                  # (verify) where it was obtained from
+
+label:
+  scheme: three_class
+  class_names: null
+  label_column: conditions          # (verify)
+  drop_unknown: true
+
+sensitive_attribute:
+  name: fitzpatrick_skin_type
+  granularity: binned
+  column: fitzpatrick               # (verify)
+  bins:
+    light: [1, 2]
+    medium: [3, 4]
+    dark: [5, 6]
+  unknown_value: -1
+  drop_unknown: true
+  min_group_size: 20
+
+
+split:
+  # Overridden so this corpus can never overwrite the primary dataset's split
+  # file, which is inherited through `defaults`. External corpora are scored
+  # whole and this file is only written if the corpus is ever prepared as
+  # `role: train`.
+  split_file: splits/passion_holdout.json
+
+verify_images_exist: true

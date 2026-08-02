@@ -1,0 +1,25 @@
+# ResNet-50 - the reference backbone for this project.
+#
+# Chosen as the primary architecture because it is the backbone used by the
+# Fitzpatrick17k and DDI papers, so results here are directly comparable to the
+# published skin-tone disparity numbers rather than confounded by a change of
+# architecture.
+backbone: resnet50
+pretrained: true
+num_classes: null            # derived from data.label.scheme
+in_channels: 3
+drop_rate: 0.2               # applied to the pooled features before the logits
+drop_path_rate: 0.0          # torchvision-style ResNets have no stochastic depth
+global_pool: avg
+head_hidden_dim: null
+head_dropout: 0.0
+freeze_backbone: false
+freeze_until: null
+freeze_batchnorm: false
+channels_last: true          # measurably faster for convolutions under AMP
+torch_compile: false
+ema:
+  enabled: false
+  decay: 0.9998
+  warmup_steps: 1000
+  evaluate_ema: true

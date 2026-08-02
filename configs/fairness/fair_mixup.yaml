@@ -1,0 +1,23 @@
+# Fair Mixup (Chuang & Mroueh, ICLR 2021).
+#
+# Interpolates between samples drawn from DIFFERENT skin-tone groups and
+# penalises variation of the model's output along that path. Where adversarial
+# debiasing removes group information from the representation, this regularises
+# the decision function to change smoothly between groups - which empirically
+# costs less accuracy for a comparable reduction in disparity.
+#
+#   fair_mixup_alpha  - Beta parameter of the interpolation coefficient.
+#   fair_mixup_lambda - weight of the regulariser relative to the classification
+#                       loss. Sweep it to trace the accuracy/disparity curve.
+#
+# Note: this uses its own cross-group mixing path and is independent of the
+# standard `data.augmentation.mixup_alpha`. Enabling both applies two unrelated
+# mixing schemes to the same batch, which confounds the ablation - leave the
+# standard mixup at 0 when running this arm.
+mitigation:
+  method: fair_mixup
+  fair_mixup_alpha: 1.0
+  fair_mixup_lambda: 1.0
+
+primary_metric: equalized_odds_difference
+log_group_metrics_during_training: true

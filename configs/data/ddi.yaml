@@ -1,0 +1,72 @@
+﻿# ===========================================================================
+# DDI (Diverse Dermatology Images) - EXTERNAL EVALUATION ONLY
+#
+# Daneshjou et al., "Disparities in dermatology AI performance on a diverse,
+# curated clinical image set", Science Advances 2022.
+#
+# 656 biopsy-proven clinical images, deliberately balanced across skin tones and
+# explicitly curated to expose the failure mode this project studies. It is the
+# strongest external test available and is NEVER trained on.
+#
+# Expected layout under paths.data_root:
+#   ddi/
+#     ddi_metadata.csv
+#     images/<DDI_file>
+#
+# Metadata columns: DDI_file, skin_tone, malignant, disease.
+#
+# TWO HARMONISATIONS are performed by the Milestone 2 loader, not by this file:
+#
+# 1. SKIN TONE. `skin_tone` is already binned, taking the values 12, 34 and 56,
+#    which correspond exactly to the light / medium / dark bins used here. The
+#    loader maps them directly. Consequence: DDI can only be evaluated at
+#    `granularity: binned`. Requesting `six` for DDI is rejected at load time
+#    rather than silently approximated.
+#
+# 2. DIAGNOSIS. `malignant` is a boolean, so DDI yields only the `benign` and
+#    `malignant` classes and contributes NO `non-neoplastic` samples. Per-class
+#    metrics on DDI must therefore be read as a two-class subset of the
+#    three-class task; the evaluation report states this explicitly rather than
+#    reporting a misleading three-class accuracy.
+# ===========================================================================
+
+defaults:
+  - fitzpatrick17k          # inherit transforms, loader and sensitive attribute
+
+dataset:
+  name: ddi
+  root: ddi
+  metadata_file: ddi_metadata.csv
+  image_dir: images
+  image_column: DDI_file
+  image_extension: ""       # the column already holds a full filename
+  url_column: null
+  subject_column: null
+  split_column: null
+  role: external            # evaluated whole; the `split` section is ignored
+  label_mapping: null       # derived from the `malignant` column by the loader
+  version: null             # set to the release you obtained under the Stanford AIMI DUA
+  download_date: null
+  source_url: https://ddi-dataset.github.io/
+
+label:
+  scheme: three_class
+  class_names: null
+  label_column: malignant
+  drop_unknown: true
+
+sensitive_attribute:
+  granularity: binned       # forced: `skin_tone` is pre-binned as 12 / 34 / 56
+  column: skin_tone
+  drop_unknown: true
+  min_group_size: 20
+
+
+split:
+  # Overridden so this corpus can never overwrite the primary dataset's split
+  # file, which is inherited through `defaults`. External corpora are scored
+  # whole and this file is only written if the corpus is ever prepared as
+  # `role: train`.
+  split_file: splits/ddi_holdout.json
+
+verify_images_exist: true

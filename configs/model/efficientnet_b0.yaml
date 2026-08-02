@@ -1,0 +1,31 @@
+# EfficientNet-B0 - the Milestone 3 baseline backbone.
+#
+# Chosen to start from because it is the smallest of the family that still
+# carries a strong ImageNet prior: ~5.3M parameters train comfortably inside a
+# Colab T4's memory at 224px with room for a batch of 32, so a full baseline run
+# finishes in one session rather than spanning a disconnect.
+#
+# The backbone is built through timm as a feature extractor and given this
+# project's own classification head, so switching to resnet50, efficientnet_b3,
+# convnext_tiny, vit_base_patch16_224 or swin_tiny is a one-line change here with
+# no Python edit anywhere.
+backbone: efficientnet_b0
+pretrained: true
+pretrained_path: null
+num_classes: null            # derived from data.label.scheme - do not set
+in_channels: 3
+drop_rate: 0.2               # applied to the pooled features before the logits
+drop_path_rate: 0.1          # stochastic depth; modest at this depth
+global_pool: avg
+head_hidden_dim: null        # a single linear layer; set an int for an MLP head
+head_dropout: 0.0
+freeze_backbone: false
+freeze_until: null
+freeze_batchnorm: false
+channels_last: true          # measurably faster for convolutions under AMP
+torch_compile: false
+ema:
+  enabled: false             # enable for a small, usually free, accuracy gain
+  decay: 0.9998
+  warmup_steps: 1000
+  evaluate_ema: true

@@ -1,0 +1,31 @@
+# ===========================================================================
+# SMOKE TEST - not a result.
+#
+# Runs the entire pipeline end to end in a couple of minutes on CPU, with no
+# pretrained weight download and no Weights & Biases connection. Use it to
+# verify that a change did not break a code path before committing GPU time.
+#
+# `recipe/quick_debug` is listed LAST so that its aggressive reductions override
+# everything the other groups set.
+#
+# Run:
+#   python -m skin_fairness.cli.inspect_config \
+#       configs/experiment/smoke_test.yaml --show summary
+# ===========================================================================
+
+defaults:
+  - base
+  - data: fitzpatrick17k
+  - model: resnet50
+  - fairness: baseline
+  - recipe/quick_debug
+
+name: smoke_test
+description: End-to-end pipeline smoke test. Produces no meaningful result.
+tags: [smoke_test, ci]
+
+paths:
+  output_root: outputs/smoke_test
+  mount_drive: false         # never touch Google Drive from a smoke test
+  use_drive_for_data: false
+  use_drive_for_outputs: false

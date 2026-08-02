@@ -1,0 +1,21 @@
+# Static loss re-weighting by skin-tone group.
+#
+# Each sample's loss is scaled by the inverse frequency of its (class, group)
+# cell, raised to `reweight_temperature`. Weighting by the joint cell rather than
+# the group marginal matters because the two are confounded in Fitzpatrick17k:
+# malignant cases are both rarer overall and rarer still on dark skin, so
+# correcting the group marginal alone leaves the cell that actually drives the
+# disparity under-weighted.
+#
+# `reweight_temperature: 1.0` fully inverts the empirical frequency. Values
+# around 0.5 are often more stable, trading part of the correction for lower
+# gradient variance on the smallest cells.
+#
+# The schema rejects combining this with a group-balanced sampler, since that
+# would apply the same correction twice.
+mitigation:
+  method: reweight
+  reweight_temperature: 1.0
+  reweight_by_class_and_group: true
+
+primary_metric: worst_group_accuracy

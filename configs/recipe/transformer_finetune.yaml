@@ -1,0 +1,42 @@
+# ===========================================================================
+# Recipe: fine-tuning ViT and Swin backbones.
+#
+# Transformers need a different recipe from convolutional backbones on a dataset
+# of this size (~17k images):
+#
+#   * a lower base learning rate, since attention layers destabilise quickly;
+#   * layer-wise learning-rate decay instead of a single backbone multiplier, so
+#     early layers keep their ImageNet features while late layers adapt;
+#   * decoupled weight decay an order of magnitude larger, matching the recipe
+#     the pretrained checkpoints were produced with;
+#   * a longer warm-up, without which the randomly initialised head sends a
+#     large gradient through an otherwise well-conditioned backbone.
+#
+# List this AFTER the `model` group in an experiment's `defaults:`.
+# ===========================================================================
+
+optimizer:
+  name: adamw
+  lr: 1.0e-4
+  weight_decay: 0.05
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  backbone_lr_mult: 1.0      # superseded by layer_decay below
+  layer_decay: 0.75
+  no_weight_decay_on_norm_and_bias: true
+
+scheduler:
+  name: cosine
+  interval: epoch
+  warmup_epochs: 5
+  warmup_start_factor: 0.001
+  min_lr: 1.0e-6
+
+loss:
+  label_smoothing: 0.1
+
+training:
+  epochs: 30
+  grad_clip_norm: 1.0        # transformers genuinely need this, unlike ResNets
+  early_stopping:
+    patience: 8

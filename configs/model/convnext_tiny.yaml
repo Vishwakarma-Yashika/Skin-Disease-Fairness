@@ -1,0 +1,24 @@
+# ConvNeXt-Tiny - modern convolutional backbone.
+#
+# Comparable parameter count to ResNet-50 with a substantially stronger ImageNet
+# prior, which makes it the cleanest test of whether skin-tone disparity is a
+# property of the data or of the architecture's capacity.
+backbone: convnext_tiny
+pretrained: true
+num_classes: null
+in_channels: 3
+drop_rate: 0.1
+drop_path_rate: 0.1
+global_pool: avg
+head_hidden_dim: null
+head_dropout: 0.0
+freeze_backbone: false
+freeze_until: null
+freeze_batchnorm: false
+channels_last: true
+torch_compile: false
+ema:
+  enabled: false
+  decay: 0.9998
+  warmup_steps: 1000
+  evaluate_ema: true

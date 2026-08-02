@@ -1,0 +1,28 @@
+# ViT-Base/16 at 224px - transformer backbone.
+#
+# Fixed input resolution: the patch embedding and position embeddings are tied
+# to 224px, so `data.transforms.image_size` must stay at 224 for this backbone.
+#
+# Transformers are markedly more sensitive to the fine-tuning recipe than
+# convolutional backbones. Pair this file with `recipe/transformer_finetune`,
+# which applies layer-wise learning-rate decay and a lower base learning rate;
+# the default recipe will underperform noticeably here.
+backbone: vit_base_patch16_224
+pretrained: true
+num_classes: null
+in_channels: 3
+drop_rate: 0.1
+drop_path_rate: 0.1
+global_pool: token           # ViT classifies from the [CLS] token, not pooled features
+head_hidden_dim: null
+head_dropout: 0.0
+freeze_backbone: false
+freeze_until: null
+freeze_batchnorm: false
+channels_last: false         # no benefit for attention-dominated models
+torch_compile: false
+ema:
+  enabled: false
+  decay: 0.9999
+  warmup_steps: 2000
+  evaluate_ema: true

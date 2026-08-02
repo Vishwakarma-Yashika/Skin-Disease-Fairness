@@ -1,0 +1,25 @@
+# EfficientNet-B3 - accuracy-per-FLOP comparison backbone.
+#
+# Trains comfortably within a Colab T4's memory at 300px, which is the native
+# resolution its ImageNet weights were trained at. Pair it with
+# `data.transforms.image_size: 300` to avoid the train/test resolution mismatch
+# that otherwise costs several points of accuracy.
+backbone: efficientnet_b3
+pretrained: true
+num_classes: null
+in_channels: 3
+drop_rate: 0.3
+drop_path_rate: 0.2
+global_pool: avg
+head_hidden_dim: null
+head_dropout: 0.0
+freeze_backbone: false
+freeze_until: null
+freeze_batchnorm: false
+channels_last: true
+torch_compile: false
+ema:
+  enabled: true              # EfficientNet training benefits markedly from EMA
+  decay: 0.9998
+  warmup_steps: 1000
+  evaluate_ema: true

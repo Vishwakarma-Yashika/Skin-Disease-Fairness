@@ -1,0 +1,35 @@
+# ===========================================================================
+# Recipe: Colab Pro high-memory runtime (A100 40 GB, Ampere).
+#
+# Ampere provides bfloat16 tensor cores, which need no gradient scaler and avoid
+# the occasional scaler collapse seen with float16 on group-conditional losses
+# whose per-group terms differ by orders of magnitude.
+#
+# TF32 stays disabled here because the base configuration sets
+# `deterministic: true`, which overrides it anyway. To trade reproducibility for
+# roughly 20% throughput, set `deterministic: false` and `allow_tf32: true`
+# together - and record that the run is no longer bit-reproducible.
+# ===========================================================================
+
+data:
+  loader:
+    batch_size: 64
+    eval_batch_size: 128
+    num_workers: 4
+    pin_memory: true
+    persistent_workers: true
+    prefetch_factor: 4
+
+training:
+  epochs: 50
+  grad_accum_steps: 1
+  empty_cache_every_n_epochs: 0
+  amp:
+    enabled: true
+    dtype: bfloat16          # no gradient scaler required
+    allow_tf32: false
+
+  checkpoint:
+    resume_mode: auto
+    save_top_k: 1
+    save_last: true

@@ -1,0 +1,38 @@
+# ===========================================================================
+# Recipe: standard Colab runtime (Tesla T4, 16 GB, pre-Ampere).
+#
+# Merged at the ROOT of an experiment, so it can adjust the optimiser, the
+# training loop and the data loader together. List it AFTER the `data` and
+# `model` groups in an experiment's `defaults:` so that it wins.
+#
+# The T4 has no bfloat16 tensor cores and no TF32 path, so float16 autocast with
+# gradient scaling is the only mixed-precision option; `resolve_amp_dtype` would
+# downgrade a bfloat16 request to this anyway, and stating it here keeps the log
+# free of a downgrade warning on every run.
+# ===========================================================================
+
+data:
+  loader:
+    batch_size: 32
+    eval_batch_size: 64
+    num_workers: 2           # Colab allocates 2 vCPUs; more workers only add contention
+    pin_memory: true
+    persistent_workers: true
+    prefetch_factor: 2
+
+training:
+  epochs: 50
+  grad_accum_steps: 2        # effective batch 64 within 16 GB
+  empty_cache_every_n_epochs: 10
+  amp:
+    enabled: true
+    dtype: float16
+    allow_tf32: false        # unavailable on the T4 regardless
+
+  checkpoint:
+    resume_mode: auto        # a disconnected runtime resumes from last.ckpt untouched
+    save_top_k: 1
+    save_last: true
+
+wandb:
+  mode: online               # switch to `offline` if the connection drops repeatedly
