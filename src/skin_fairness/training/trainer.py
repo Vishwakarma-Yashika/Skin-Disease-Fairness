@@ -5,11 +5,12 @@
 architecture produced the logits. Adding ResNet-50, EfficientNet-B3, ConvNeXt or
 ViT is therefore a YAML change - the requirement this class exists to satisfy.
 
-It is also fairness-agnostic *for now*, by instruction: no group-conditional
-objective is applied. What it does do is keep the skin-tone group attached to
-every batch and write it into the saved predictions, so Milestone 5 can compute
-group-conditional metrics and Milestone 6 can add a group-conditional loss
-without this loop changing shape.
+It is also mitigation-agnostic: the group-conditional objective lives behind the
+:class:`~skin_fairness.mitigation.base.Mitigator` interface, and this loop only
+asks it for a loss. The default strategy is unmitigated empirical risk
+minimisation, which is exactly the computation this loop performed before
+mitigation existed - so a baseline run is unchanged, and the comparison every
+mitigated arm is measured against stays honest.
 
 Responsibilities:
 
@@ -40,6 +41,8 @@ from skin_fairness.data.collate import Batch
 from skin_fairness.enums import MonitorMode, ScheduleInterval, SplitName
 from skin_fairness.evaluation.metrics import EvaluationResult, compute_metrics, summarise
 from skin_fairness.exceptions import SkinFairnessError
+from skin_fairness.mitigation.base import Mitigator
+from skin_fairness.mitigation.simple import ErmMitigator
 from skin_fairness.models.model import ModelEma
 from skin_fairness.training.checkpoint import CheckpointManager, TrainingState
 from skin_fairness.training.scheduler import SchedulerBundle
@@ -120,6 +123,7 @@ class Trainer:
         state: Optional[TrainingState] = None,
         ema: Optional[ModelEma] = None,
         config_snapshot: Optional[Dict[str, Any]] = None,
+        mitigator: Optional[Mitigator] = None,
     ) -> None:
         """Assemble the trainer.
 
@@ -135,6 +139,9 @@ class Trainer:
             state: Restored progress, when resuming.
             ema: EMA wrapper, when weight averaging is enabled.
             config_snapshot: Resolved configuration embedded in checkpoints.
+            mitigator: Bias-mitigation strategy. Defaults to unmitigated
+                empirical risk minimisation, which reproduces the loop's
+                behaviour before mitigation was introduced.
         """
         self.config = config
         self.model = model
@@ -147,6 +154,7 @@ class Trainer:
         self.state = state or TrainingState()
         self.ema = ema
         self.config_snapshot = config_snapshot
+        self.mitigator = mitigator or ErmMitigator(config, device=device)
 
         training = config.training
         self.amp_dtype = resolve_amp_dtype(
@@ -158,6 +166,9 @@ class Trainer:
         self.class_names = config.class_names
         self.group_names = config.group_names
         self._stop_reason: Optional[str] = None
+        #: Per-epoch diagnostics from the mitigation strategy, refreshed by
+        #: :meth:`train_one_epoch` and merged into the epoch record.
+        self.last_mitigation_metrics: Dict[str, float] = {}
 
     # -- Properties ---------------------------------------------------------
 
@@ -218,22 +229,33 @@ class Trainer:
         total_loss = 0.0
         total_samples = 0
         grad_norms: List[float] = []
+        mitigation_totals: Dict[str, float] = {}
         self.optimizer.zero_grad(set_to_none=True)
+        self.mitigator.on_epoch_start(epoch)
 
         progress = _progress(loader, enabled=self.config.training.progress_bar, epoch=epoch)
         for index, batch in enumerate(progress):
             batch = _to_device(batch, self.device, self.config.model.channels_last)
 
             with self._autocast():
-                logits = self.model(batch.images)
-                loss = self.criterion(logits, batch.labels)
+                output = self.mitigator.compute(
+                    model=self.model,
+                    criterion=self.criterion,
+                    batch=batch,
+                    epoch=epoch,
+                )
+            loss = output.loss
 
             if not torch.isfinite(loss):
                 raise TrainerError(
-                    f"loss became {loss.item()} at epoch {epoch}, step {self.state.global_step}. "
+                    f"loss became {loss.item()} at epoch {epoch}, step {self.state.global_step} "
+                    f"under mitigation {self.mitigator.method.value!r}. "
                     "Lower optimizer.lr, enable training.grad_clip_norm, or switch "
                     "training.amp.dtype to bfloat16."
                 )
+
+            for key, value in output.metrics.items():
+                mitigation_totals[key] = mitigation_totals.get(key, 0.0) + float(value)
 
             scaled = loss / accumulation
             if self.scaler is not None:
@@ -278,6 +300,13 @@ class Trainer:
 
         mean_loss = total_loss / max(total_samples, 1)
         mean_norm = float(np.mean(grad_norms)) if grad_norms else float("nan")
+
+        # Averaged over steps rather than samples: these are properties of the
+        # optimisation (a group weight, a penalty magnitude), not of the data.
+        steps = max(index + 1, 1)
+        self.last_mitigation_metrics = {
+            key: value / steps for key, value in mitigation_totals.items()
+        }
         return mean_loss, mean_norm
 
     def _log_step(self, loss: float) -> None:
@@ -490,6 +519,7 @@ class Trainer:
                 grad_norm=grad_norm,
             )
             record = result.to_record()
+            record.update(self.last_mitigation_metrics)
             self.state.history.append(record)
 
             _LOGGER.info(

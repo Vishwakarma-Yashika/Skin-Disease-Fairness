@@ -322,6 +322,78 @@ To evaluate a specific checkpoint or a single corpus:
 
 ---
 
+## 10b. Mitigation arms (Milestone 7)
+
+Run these **only after** the baseline above has completed and its cross-dataset
+report exists. Every arm reuses the same experiment file, the same seed and the
+same splits; the only difference is the objective. Any other change makes the
+comparison measure the recipe rather than the mitigation.
+
+```bash
+for ARM in reweight group_dro; do
+  python -m skin_fairness.cli.train \
+      configs/experiment/baseline_efficientnet_b0_three_class.yaml \
+      -o fairness.mitigation.method=$ARM \
+      -o data.validation.max_missing_image_fraction=$ALLOW_MISSING \
+      --run-name "arm_$ARM"
+done
+```
+
+`resample` additionally needs the sampler that performs the balancing — the
+run refuses to start without it, on purpose:
+
+```bash
+!python -m skin_fairness.cli.train \
+    configs/experiment/baseline_efficientnet_b0_three_class.yaml \
+    -o fairness.mitigation.method=resample \
+    -o data.sampler.name=class_group_balanced \
+    -o data.validation.max_missing_image_fraction=$ALLOW_MISSING \
+    --run-name arm_resample
+```
+
+`fair_mixup` needs a second-order gradient, which float16 loss scaling computes
+incorrectly — so it **refuses to run under the T4 recipe's default AMP**. On a
+T4 turn AMP off (roughly 2× slower); on an A100 use bfloat16 instead, which
+needs no gradient scaler:
+
+```bash
+# T4
+!python -m skin_fairness.cli.train \
+    configs/experiment/baseline_efficientnet_b0_three_class.yaml \
+    -o fairness.mitigation.method=fair_mixup \
+    -o training.amp.enabled=false \
+    -o data.validation.max_missing_image_fraction=$ALLOW_MISSING \
+    --run-name arm_fair_mixup
+
+# A100
+#   -o training.amp.dtype=bfloat16   instead of disabling AMP
+```
+
+Then evaluate each arm exactly as the baseline was evaluated — same two
+commands, pointed at the arm's run directory:
+
+```bash
+!python -m skin_fairness.cli.evaluate <config> --run-name arm_group_dro
+!python -m skin_fairness.cli.cross_dataset <config> \
+    --checkpoint /path/to/arm_group_dro/checkpoints/best.ckpt \
+    --output "$RESULTS/arm_group_dro"
+```
+
+**What to look at, and in what order.** Read the *external* disparity before the
+in-distribution one. An arm that reduces the Fitzpatrick17k accuracy gap while
+leaving the DDI gap untouched has not made the model fairer; it has fitted the
+disparity of one corpus. That comparison is the study's actual finding, and it
+is the reason every arm must be scored on every corpus rather than only on the
+test split.
+
+**Report trade-off curves, not points.** Disparity can always be reduced by
+degrading the majority group. Sweep the knob that controls each method's
+strength — `reweight_temperature`, `group_dro_step_size`, `fair_mixup_lambda` —
+and plot worst-group accuracy against overall accuracy. A single operating point
+per method is not a result.
+
+---
+
 ## 11. Confirm the artefacts survived the session
 
 ```python

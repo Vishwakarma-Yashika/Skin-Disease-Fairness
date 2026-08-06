@@ -24,13 +24,13 @@ auditing their performance disparities across Fitzpatrick skin tones.
 | 4 | (folded into Milestone 3) | — |
 | **5** | **Fairness evaluation framework** — per-group metrics at both skin-tone granularities, disparity metrics incl. ABROCA, bootstrap intervals, figures, CSV/JSON/Markdown/PNG export, W&B logging | ✅ **Complete** |
 | **6** | **Cross-dataset evaluation** — one checkpoint on every corpus, label-space-matched generalisation deltas with bootstrap intervals, master table, 7 figures, automatic summary | ✅ **Code complete, reviewed** — `results/` awaits data, see below |
-| 7 | Bias mitigation methods | Not started |
+| **7** | **Bias mitigation methods** — strategy interface, registry, and the five objective-level methods: `none`, `reweight`, `resample`, `group_dro`, `fair_mixup` | 🟨 **Five of seven done** — `adversarial` and `domain_independent` outstanding |
 | 8 | Post-hoc calibration | Not started |
 | 9 | Reproduction, reporting, notebooks | Not started |
 
-**713 tests pass.** `black`, `isort`, `flake8` (with docstring and complexity
+**755 tests pass.** `black`, `isort`, `flake8` (with docstring and complexity
 checks) and `mypy` (`disallow_untyped_defs`, `strict_equality`) are all clean
-across 75 source files.
+across 81 source files.
 
 > **No result in this repository has been produced from real data yet.** The
 > corpora are not redistributable and must be obtained separately, so
@@ -572,13 +572,64 @@ Caveats for contamination, label-space mismatch, prevalence differences, absent
 intervals, multiplicity, thin groups, suppressed groupings and failed corpora
 are emitted only when they apply.
 
-### Evaluating a future mitigation method
+### Evaluating a mitigation method
 
 Nothing in this pipeline is specific to the baseline. A method that produces a
 checkpoint is evaluated by the same command. Checkpoints carrying an auxiliary
 head — an adversary, a per-group head — load with the extra parameters reported
 and ignored rather than causing a failure, and EMA weights are preferred when
 present because they are the ones the run's own metrics describe.
+
+---
+
+## Bias mitigation
+
+Selected by `fairness.mitigation.method`; each preset in `configs/fairness/`
+sets the method and its hyper-parameters, so switching arms is a `-o` override.
+
+```bash
+python -m skin_fairness.cli.train configs/experiment/baseline_resnet50_three_class.yaml \
+    -o fairness.mitigation.method=group_dro
+```
+
+| Method | What it changes | Notes |
+|---|---|---|
+| `none` | nothing — the control arm | A literal pass-through. Every mitigated arm is measured against it, so it must stay one |
+| `reweight` | scales each sample's loss by the inverse frequency of its (class, group) cell | Weights are fitted once from the whole training split and normalised to mean 1.0, so the effective learning rate is unchanged |
+| `resample` | draws balanced batches instead of weighting the loss | Refuses to run unless `data.sampler.name` actually balances — otherwise the arm would be an unmitigated baseline wearing a mitigation label |
+| `group_dro` | minimises the worst group's loss (Sagawa et al., ICLR 2020) | Group weights evolve during training and are **checkpointed**; resuming from uniform would silently restart the robust objective |
+| `fair_mixup` | penalises output variation along cross-group interpolation paths (Chuang & Mroueh, ICLR 2021) | Needs a second-order gradient, so it refuses float16 loss scaling rather than computing a quietly wrong penalty. Use `bfloat16` or disable AMP |
+
+`adversarial` and `domain_independent` change the model's architecture rather
+than only its objective and are not yet implemented. `build_mitigator` **refuses
+to run them** rather than silently training an unmitigated model under their
+name — the one failure mode that would corrupt the study's central comparison
+without leaving a trace.
+
+Each method reports its own diagnostics into the per-epoch history and to W&B —
+`mitigation/worst_group_loss` and a per-group weight under Group-DRO, the
+penalty magnitude and pair count under Fair Mixup — so an accuracy/disparity
+trade-off is legible while the run is still in progress rather than only
+afterwards.
+
+### Adding a method
+
+Write one class and decorate it; nothing else changes.
+
+```python
+@register_mitigator
+class MyMitigator(Mitigator):
+    method = MitigationMethod.MY_METHOD
+
+    def compute(self, *, model, criterion, batch, epoch) -> MitigationOutput:
+        logits = model(batch.images)
+        per_sample = elementwise_loss(criterion, logits, batch.labels)
+        return MitigationOutput(loss=per_sample.mean(), logits=logits)
+```
+
+Override `prepare` when the method depends on the training distribution (it is
+called once, with the whole split — never a batch), and `state_dict` /
+`load_state_dict` when it carries state that must survive a resume.
 
 ---
 

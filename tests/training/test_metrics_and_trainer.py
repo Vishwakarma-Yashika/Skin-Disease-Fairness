@@ -586,3 +586,65 @@ def test_training_is_reproducible_for_a_fixed_seed(corpus: Path, tmp_path: Path)
         return [round(record["train/loss"], 6) for record in state.history]
 
     assert run(0) == run(1), "the same seed must reproduce the same training trajectory"
+
+
+# --------------------------------------------------------------- bias mitigation
+
+
+def test_the_default_strategy_is_the_unmitigated_baseline(
+    config: ExperimentConfig, datamodule: SkinDataModule, tmp_path: Path
+) -> None:
+    """A trainer built without a mitigator must behave exactly as it always did."""
+    from skin_fairness.mitigation import ErmMitigator
+
+    trainer = _trainer(config, datamodule, tmp_path)
+
+    assert isinstance(trainer.mitigator, ErmMitigator)
+
+
+def test_a_mitigated_run_records_its_diagnostics_in_the_epoch_history(
+    config: ExperimentConfig, datamodule: SkinDataModule, tmp_path: Path
+) -> None:
+    """Group-DRO's weights must be legible per epoch, not only at the end.
+
+    An accuracy/disparity trade-off that can only be seen after the run is over
+    is a trade-off nobody can steer.
+    """
+    from skin_fairness.mitigation import GroupDroMitigator
+
+    mitigator = GroupDroMitigator(config, device=torch.device("cpu"))
+    train = datamodule.dataset(SplitName.TRAIN)
+    mitigator.prepare(train.labels, train.groups)
+
+    trainer = _trainer(config, datamodule, tmp_path, mitigator=mitigator)
+    state = trainer.fit(
+        datamodule.dataloader(SplitName.TRAIN), datamodule.dataloader(SplitName.VAL)
+    )
+
+    for record in state.history:
+        assert "mitigation/worst_group_loss" in record
+        assert np.isfinite(record["mitigation/worst_group_loss"])
+    for name in config.group_names:
+        assert f"mitigation/group_weight/{name}" in state.history[-1]
+
+    weights = mitigator.state_dict()["weights"]
+    assert float(weights.sum()) == pytest.approx(1.0)
+
+
+def test_a_reweighted_run_trains_and_stays_finite(
+    config: ExperimentConfig, datamodule: SkinDataModule, tmp_path: Path
+) -> None:
+    """The weighted objective must survive a real epoch over a real loader."""
+    from skin_fairness.mitigation import ReweightMitigator
+
+    mitigator = ReweightMitigator(config, device=torch.device("cpu"))
+    train = datamodule.dataset(SplitName.TRAIN)
+    mitigator.prepare(train.labels, train.groups)
+
+    trainer = _trainer(config, datamodule, tmp_path, mitigator=mitigator)
+    state = trainer.fit(
+        datamodule.dataloader(SplitName.TRAIN), datamodule.dataloader(SplitName.VAL)
+    )
+
+    assert all(np.isfinite(record["train/loss"]) for record in state.history)
+    assert state.history[-1]["mitigation/mean_sample_weight"] > 0.0

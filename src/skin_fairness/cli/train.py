@@ -46,6 +46,8 @@ from skin_fairness.evaluation.metrics import (
 )
 from skin_fairness.evaluation.plots import render_training_figures
 from skin_fairness.exceptions import SkinFairnessError
+from skin_fairness.mitigation import build_mitigator
+from skin_fairness.mitigation.base import Mitigator
 from skin_fairness.models.model import ModelEma, build_model
 from skin_fairness.training.checkpoint import CheckpointManager, TrainingState
 from skin_fairness.training.losses import build_loss, class_counts_from
@@ -143,7 +145,7 @@ def _build_everything(
     module: SkinDataModule,
     device: torch.device,
     paths: RunPaths,
-) -> Tuple[Any, Any, Any, Any, CheckpointManager, Optional[ModelEma], Dict[str, Any]]:
+) -> Tuple[Any, Any, Any, Any, CheckpointManager, Optional[ModelEma], Dict[str, Any], Mitigator]:
     """Construct the model, loss, optimizer, schedule and checkpoint manager.
 
     Args:
@@ -154,13 +156,19 @@ def _build_everything(
 
     Returns:
         A tuple of ``(model, criterion, optimizer, scheduler, checkpoints, ema,
-        summary)``.
+        summary, mitigator)``.
     """
     model, summary = build_model(config.model, config.num_classes, device=device)
 
     train_dataset = module.dataset(SplitName.TRAIN)
     counts = class_counts_from(train_dataset.labels.tolist(), config.num_classes)
     criterion = build_loss(config.loss, counts, device=device)
+
+    # Fitted against the whole training split, before any batch is drawn: a
+    # strategy that derives weights from group frequency must see the real
+    # distribution, not a sample of it.
+    mitigator = build_mitigator(config, device=device)
+    mitigator.prepare(train_dataset.labels, train_dataset.groups)
 
     optimizer = build_optimizer(model, config.optimizer, config.training.amp)
 
@@ -187,7 +195,7 @@ def _build_everything(
         )
 
     checkpoints = CheckpointManager(config.training.checkpoint, paths.checkpoints)
-    return model, criterion, optimizer, scheduler, checkpoints, ema, summary.to_dict()
+    return model, criterion, optimizer, scheduler, checkpoints, ema, summary.to_dict(), mitigator
 
 
 def _save_predictions(
@@ -370,9 +378,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         module = SkinDataModule(config, resolver=resolver)
         module.prepare(write_reports_to_disk=not args.no_reports)
 
-        model, criterion, optimizer, scheduler, checkpoints, ema, summary = _build_everything(
-            config, module, device, paths
-        )
+        (
+            model,
+            criterion,
+            optimizer,
+            scheduler,
+            checkpoints,
+            ema,
+            summary,
+            mitigator,
+        ) = _build_everything(config, module, device, paths)
 
         state = TrainingState()
         resume_path = checkpoints.resolve_resume_path()
@@ -412,6 +427,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             state=state,
             ema=ema,
             config_snapshot=config_to_dict(config),
+            mitigator=mitigator,
         )
 
         trainer.fit(module.dataloader(SplitName.TRAIN), module.dataloader(SplitName.VAL))
